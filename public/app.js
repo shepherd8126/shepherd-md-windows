@@ -106,7 +106,13 @@
   }
 
   /* ================= render ================= */
-  const purifyCfg = { ADD_ATTR: ['target', 'align', 'valign', 'colspan', 'rowspan', 'start', 'id', 'class', 'style'], ADD_TAGS: ['details', 'summary', 'mark', 'kbd', 'sub', 'sup', 'ins', 'abbr'] };
+  const purifyCfg = { ADD_ATTR: ['target', 'align', 'valign', 'colspan', 'rowspan', 'start', 'id', 'class', 'style'], ADD_TAGS: ['details', 'summary', 'mark', 'kbd', 'sub', 'sup', 'ins', 'abbr'],
+    // What acts when it is pressed, or dresses the app. The engine answers this page, and a form in a document would be asking as it.
+    FORBID_TAGS: ['form', 'button', 'select', 'option', 'textarea', 'fieldset', 'dialog', 'style'], FORBID_ATTR: ['form', 'formaction', 'action', 'popovertarget', 'popover'] };
+  DOMPurify.addHook('afterSanitizeAttributes', (n) => {
+    if (n.nodeName === 'INPUT') { if (n.getAttribute('type') === 'checkbox') n.setAttribute('disabled', ''); else n.remove(); } // a task in a list, and no other box
+    if (n.style && n.style.position) n.style.removeProperty('position'); // nothing of a document's is laid over the app
+  });
   const ALERTS = { note: { icon: 'i-info', label: 'Note' }, tip: { icon: 'i-check', label: 'Tip' }, important: { icon: 'i-spark', label: 'Important' }, warning: { icon: 'i-info', label: 'Warning' }, caution: { icon: 'i-info', label: 'Caution' } };
 
   function renderMarkdown(md) {
@@ -166,7 +172,7 @@
     });
   }
   function addCopyButton(pre) { const btn = document.createElement('button'); btn.className = 'copy-code'; btn.innerHTML = svg('i-copy') + '<span>Copy</span>'; pre.appendChild(btn); }
-  function renderMermaid(blocks) { if (!blocks.length || !window.mermaid) return; const dark = currentFamily() === 'dark'; try { window.mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'loose' }); window.mermaid.run({ nodes: blocks }).catch((err) => flagMermaid(blocks, err)); } catch (err) { flagMermaid(blocks, err); } }
+  function renderMermaid(blocks) { if (!blocks.length || !window.mermaid) return; const dark = currentFamily() === 'dark'; try { window.mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' }); window.mermaid.run({ nodes: blocks }).catch((err) => flagMermaid(blocks, err)); } catch (err) { flagMermaid(blocks, err); } }
   function flagMermaid(blocks, err) { blocks.forEach((b) => { if (!b.querySelector('svg')) { b.className = 'mermaid-error'; b.textContent = 'Diagram could not render: ' + (err && err.message ? err.message : err); } }); }
   function reRenderMermaid() { const nodes = $$('.mermaid, .mermaid-error', el.content).filter((n) => n.dataset.src); if (!nodes.length) return; const fresh = nodes.map((n) => { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = n.dataset.src; d.dataset.src = n.dataset.src; n.replaceWith(d); return d; }); renderMermaid(fresh); }
 
