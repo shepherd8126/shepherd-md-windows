@@ -32,7 +32,7 @@ console.log('closed before the session has loaded');
 for (const [route, when] of [['/api/state', 'before the session is read'], ['/api/tree', 'before its files are back'], ['/api/config', 'before the start is over']]) {
   await keep();
   const page = await open('/', hold, route);
-  const held = await page.until(() => window.__held === true, 15000);
+  const held = await page.until(() => window.__held === true, 40000); // the virus scanner reads a copy just made first
   await page.leave();
   await sleep(700);
   const now = await read();
