@@ -107,7 +107,7 @@ namespace ShepherdMD
         string url;
         LocalServer server;
         string statePath = Path.Combine(Program.DataDir, "windowstate.txt"), laterPath = Path.Combine(Program.DataDir, "update-later.txt");
-        const string AppVersion = "1.0.5";
+        const string AppVersion = "1.0.6";
         const string UpdateFeed = "https://github.com/shepherd8126/shepherd-md-releases/releases/latest/download/latest.json";
         string pendingUpdateUrl = null;
         bool updateChecked = false;
