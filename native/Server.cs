@@ -275,7 +275,7 @@ namespace ShepherdMD
             // ---- static assets ----
             string asset = RootAsset(pathname);
             if (asset != null) { ServeFile(ns, Path.Combine(appDir, asset), TypeOf(asset)); return; }
-            if (pathname == "/" || pathname == "/index.html") { ServeFile(ns, Path.Combine(publicDir, "index.html"), StaticTypes[".html"]); return; }
+            if (pathname == "/" || pathname == "/index.html") { ServePage(ns); return; }
             if (pathname.StartsWith("/lib/"))
             {
                 string target = Path.Combine(libDir, pathname.Substring(5).Replace('/', '\\'));
@@ -351,11 +351,11 @@ namespace ShepherdMD
                 List<string> subdirs = new List<string>(), files = new List<string>();
                 try
                 {
-                    foreach (string entry in Directory.EnumerateFileSystemEntries(dir))
+                    foreach (FileSystemInfo found in new DirectoryInfo(dir).EnumerateFileSystemInfos())
                     {
-                        string name = Path.GetFileName(entry);
+                        string name = found.Name, entry = Path.Combine(dir, name);
                         if (name.StartsWith(".") && name != ".claude") continue;
-                        bool isDir; try { isDir = (File.GetAttributes(entry) & FileAttributes.Directory) != 0; } catch { continue; }
+                        bool isDir; try { isDir = (found.Attributes & FileAttributes.Directory) != 0; } catch { continue; }
                         if (isDir) { if (SkipDirs.Contains(name)) continue; subdirs.Add(entry); }
                         else if (Openable(name)) files.Add(entry);
                     }
@@ -457,6 +457,17 @@ namespace ShepherdMD
                 File.WriteAllText(configPath, sb.ToString());
             }
             catch { }
+        }
+
+        /* The page, with the kept theme written into its <body> for theme-boot.js. Asking the browser's storage for it could hold the
+         * whole page back for seconds. */
+        void ServePage(NetworkStream ns)
+        {
+            string page, theme = "auto";
+            try { page = File.ReadAllText(Path.Combine(publicDir, "index.html"), Encoding.UTF8); }
+            catch { WriteStatus(ns, 404, "Not found"); return; }
+            try { Match m = Regex.Match(File.ReadAllText(statePath), "\"theme\"\\s*:\\s*\"([a-z-]{1,20})\""); if (m.Success) theme = m.Groups[1].Value; } catch { }
+            WriteResponse(ns, 200, "OK", StaticTypes[".html"], Encoding.UTF8.GetBytes(page.Replace("<body>", "<body data-pref=\"" + theme + "\">")));
         }
 
         void ServeFile(NetworkStream ns, string filePath, string contentType)

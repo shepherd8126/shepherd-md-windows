@@ -278,6 +278,7 @@ body.win-max #winresize { display: none; }
 .sec-btn svg { width: 13px; height: 13px; }
 
 .mermaid { background: transparent; text-align: center; margin: 16px 0; }
+.mermaid.coming { visibility: hidden; }
 .mermaid-error { border: 1px solid var(--cal-caution); border-radius: 10px; padding: 10px 14px; color: var(--cal-caution); font-size: 12.5px; background: color-mix(in srgb, var(--cal-caution) 8%, transparent); }
 
 /* ---- TOC ---- */

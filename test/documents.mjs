@@ -79,6 +79,7 @@ const one = 1;
 ${Object.values(kinds).map((k) => '```mermaid\n' + k + '\n```').join('\n\n')}
 `);
 
+await headers('/lib/mermaid.min.js'); // a copy just made is read through by the virus scanner before it may be opened: that is got over with first
 const page = await open('/');
 await page.until(() => typeof window.__externalOpen === 'function');
 const show = async (f, words) => {
@@ -111,7 +112,7 @@ if (!(await page.run(() => typeof window.__externalOpen === 'function'))) { // t
   await page.until(() => typeof window.__externalOpen === 'function');
   await show(acts, 'Something to read');
 }
-check(!!(await page.until(() => document.querySelector('.mermaid svg'), 10000)), 'its diagram is drawn');
+check(!!(await page.until(() => document.querySelector('.mermaid svg'), 10000)), 'its diagram is drawn', await page.run(() => (window.mermaid ? '' : 'the library is not here')));
 await page.press(() => document.querySelector('.mermaid svg .node'));
 await sleep(400);
 check((await page.run(() => window.__ran ?? '')) === '', 'and a press on the diagram runs nothing', await page.run(() => window.__ran ?? ''));

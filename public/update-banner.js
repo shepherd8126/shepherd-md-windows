@@ -22,10 +22,14 @@
     document.head.appendChild(kf);
   }
 
+  var hosted = !!(window.chrome && window.chrome.webview);
+
   window.__updateAvailable = function (info) {
     try {
       if (!info || !info.version) return;
-      if (localStorage.getItem('smd-update-skip') === info.version) return; // "Later" was chosen for this version
+      // "Later" was chosen for this version. On Windows the app keeps that and offers nothing: the first question to localStorage
+      // can hold the page still for seconds, see theme-boot.js.
+      if (!hosted && localStorage.getItem('smd-update-skip') === info.version) return;
 
       var existing = document.getElementById('update-banner');
       if (existing) existing.remove();
@@ -66,7 +70,8 @@
       document.body.appendChild(bar);
 
       later.onclick = function () {
-        try { localStorage.setItem('smd-update-skip', info.version); } catch (_) {}
+        if (hosted) window.chrome.webview.postMessage({ cmd: 'later', version: info.version });
+        else try { localStorage.setItem('smd-update-skip', info.version); } catch (_) {}
         bar.remove();
       };
       update.onclick = function () {
@@ -92,7 +97,7 @@
   window.__updateFailed = function () {
     var info = window.__smdUpdateInfo;
     if (!info) return;
-    try { localStorage.removeItem('smd-update-skip'); } catch (_) {}
+    if (!hosted) try { localStorage.removeItem('smd-update-skip'); } catch (_) {}
     window.__updateAvailable(info);
     var t = document.querySelector('#update-banner div');
     if (t) t.textContent = 'Update download failed - try again';

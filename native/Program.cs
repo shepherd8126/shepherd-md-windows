@@ -106,7 +106,7 @@ namespace ShepherdMD
         WebView2 web;
         string url;
         LocalServer server;
-        string statePath = Path.Combine(Program.DataDir, "windowstate.txt");
+        string statePath = Path.Combine(Program.DataDir, "windowstate.txt"), laterPath = Path.Combine(Program.DataDir, "update-later.txt");
         const string AppVersion = "1.0.5";
         const string UpdateFeed = "https://github.com/shepherd8126/shepherd-md-releases/releases/latest/download/latest.json";
         string pendingUpdateUrl = null;
@@ -129,6 +129,7 @@ namespace ShepherdMD
                 string url2 = winUrl.Success ? winUrl.Groups[1].Value : null;
                 if (string.IsNullOrEmpty(ver) || string.IsNullOrEmpty(url2)) return;
                 if (CompareVersions(ver, AppVersion) <= 0) return; // not newer
+                try { if (File.ReadAllText(laterPath).Trim() == ver) return; } catch { } // "Later" was chosen for this version
                 pendingUpdateUrl = url2;
                 string js = "window.__updateAvailable && window.__updateAvailable({version:" + JsStr(ver) + ",notes:" + JsStr(notes ?? "") + "})";
                 BeginInvoke((Action)(() => { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(js); } catch { } }));
@@ -417,13 +418,21 @@ namespace ShepherdMD
                 c.Settings.IsZoomControlEnabled = true;
                 c.DocumentTitleChanged += (s2, e2) => { try { Text = string.IsNullOrEmpty(c.DocumentTitle) ? "Shepherd Markdown | MD Reader" : c.DocumentTitle; } catch { } };
                 c.WebMessageReceived += OnWebMessage;
-                c.NavigationCompleted += (s2, e2) => { try { BeginInvoke((Action)NotifyWinState); } catch { } if (!updateChecked) { updateChecked = true; System.Threading.ThreadPool.QueueUserWorkItem(delegate { System.Threading.Thread.Sleep(3500); CheckForUpdate(); }); } };
+                c.NavigationCompleted += (s2, e2) => { try { BeginInvoke((Action)NotifyWinState); } catch { } if (!updateChecked) { updateChecked = true; System.Threading.ThreadPool.QueueUserWorkItem(delegate { System.Threading.Thread.Sleep(3500); CheckForUpdate(); ReadAhead(); }); } };
                 c.Navigate(url);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("WebView2 failed to initialize:\n\n" + ex.Message, "Shepherd Markdown", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        /* The diagram library is 3 MB of packed script, and after a restart, an update or new definitions Windows Defender reads it
+         * through before anything may open it: seconds, and sixteen of them were measured. The page asks for it only when a document
+         * has a diagram, so it is read once here, when the document is long on the screen, and the first diagram finds that done. */
+        static void ReadAhead()
+        {
+            try { File.ReadAllBytes(Path.Combine(Program.AppDir, "lib", "mermaid.min.js")); } catch { }
         }
 
         void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -437,6 +446,7 @@ namespace ShepherdMD
                 if (cmd.Groups[1].Value == "pickFolder") { BeginInvoke((Action)PickFolder); return; }
                 if (cmd.Groups[1].Value == "pickFile") { BeginInvoke((Action)PickFile); return; }
                 if (cmd.Groups[1].Value == "update") { DownloadAndRunUpdate(); return; }
+                if (cmd.Groups[1].Value == "later") { Match v = Regex.Match(json, "\"version\"\\s*:\\s*\"([\\d.]+)\""); if (v.Success) File.WriteAllText(laterPath, v.Groups[1].Value); return; }
                 if (cmd.Groups[1].Value == "win")
                 {
                     Match act = Regex.Match(json, "\"action\"\\s*:\\s*\"(\\w+)\"");

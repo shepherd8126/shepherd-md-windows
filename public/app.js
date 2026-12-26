@@ -174,7 +174,25 @@
     });
   }
   function addCopyButton(pre) { const btn = document.createElement('button'); btn.className = 'copy-code'; btn.innerHTML = svg('i-copy') + '<span>Copy</span>'; pre.appendChild(btn); }
-  function renderMermaid(blocks) { if (!blocks.length || !window.mermaid) return; const dark = currentFamily() === 'dark'; try { window.mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' }); window.mermaid.run({ nodes: blocks }).catch((err) => flagMermaid(blocks, err)); } catch (err) { flagMermaid(blocks, err); } }
+  /* The diagram library is 3 MB, which the virus scanner may read through first, for seconds, and most documents have no diagram: so it
+     comes with the first one. Until it is here a diagram's own
+     words stay unseen, and it is looked for again when a tab that was left in the meantime is come back to. */
+  let mermaidComing = null;
+  function mermaidLib() {
+    if (window.mermaid) return Promise.resolve();
+    return mermaidComing || (mermaidComing = new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = '/lib/mermaid.min.js';
+      s.onload = ok; s.onerror = () => { mermaidComing = null; s.remove(); no(new Error('the diagram library did not load')); };
+      document.head.appendChild(s);
+    }));
+  }
+  function renderMermaid(blocks) {
+    if (!blocks.length) return;
+    blocks.forEach((b) => b.classList.add('coming')); // unseen, so the count of words leaves them out
+    const here = () => { blocks.forEach((b) => b.classList.remove('coming')); return blocks.filter((b) => b.isConnected); };
+    mermaidLib().then(() => drawMermaid(here()), (err) => flagMermaid(here(), err));
+  }
+  function drawMermaid(blocks) { if (!blocks.length) return; const dark = currentFamily() === 'dark'; try { window.mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' }); window.mermaid.run({ nodes: blocks }).catch((err) => flagMermaid(blocks, err)); } catch (err) { flagMermaid(blocks, err); } }
   function flagMermaid(blocks, err) { blocks.forEach((b) => { if (!b.querySelector('svg')) { b.className = 'mermaid-error'; b.textContent = 'Diagram could not render: ' + (err && err.message ? err.message : err); } }); }
   function reRenderMermaid() { const nodes = $$('.mermaid, .mermaid-error', el.content).filter((n) => n.dataset.src); if (!nodes.length) return; const fresh = nodes.map((n) => { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = n.dataset.src; d.dataset.src = n.dataset.src; n.replaceWith(d); return d; }); renderMermaid(fresh); }
 
@@ -245,6 +263,8 @@
     if (tab.cacheHTML != null) {
       el.content.innerHTML = tab.cacheHTML; currentSource = tab.source || ''; currentSections = tab.sections || []; currentWords = tab.words || 0;
       bindContent(); buildToc(); updateStatus();
+      const undrawn = $$('.mermaid', el.content).filter((n) => n.dataset.src && !n.querySelector('svg')); // left before its diagram was drawn
+      undrawn.forEach((n) => { n.className = 'mermaid'; n.textContent = n.dataset.src; n.removeAttribute('data-processed'); }); renderMermaid(undrawn);
       el.content.classList.remove('anim'); void el.content.offsetWidth; el.content.classList.add('anim');
     } else {
       renderMarkdown(tab.source);
@@ -547,7 +567,7 @@
   function currentFamily() { return themeById(resolveTheme(prefs.theme)).family; }
   function applyTheme() {
     const resolved = resolveTheme(prefs.theme); const fam = themeById(resolved).family;
-    el.body.setAttribute('data-theme', resolved); localStorage.setItem('smd-theme-boot', prefs.theme);
+    el.body.setAttribute('data-theme', resolved); if (!el.body.hasAttribute('data-pref')) localStorage.setItem('smd-theme-boot', prefs.theme); // see theme-boot.js
     el.hlDark.disabled = fam !== 'dark'; el.hlLight.disabled = fam === 'dark';
     el.themeName.textContent = themeById(prefs.theme).name;
     $$('.menu-item', el.themeMenu).forEach((mi) => mi.classList.toggle('sel', mi.dataset.id === prefs.theme));
@@ -882,8 +902,7 @@
     applyTheme(); applyZoom(); applyWidth(); applySideW();
     try { new ResizeObserver(updateTocFit).observe(el.contentScroll); } catch (_) {} window.addEventListener('resize', updateTocFit); updateTocFit(); setTimeout(updateTocFit, 400);
     $('#btn-toc').classList.toggle('on', prefs.tocOn);
-    const started = performance.now();
-    await loadTree();
+    const tree = loadTree().catch(() => {}); // the list of files comes beside the document, which used to wait for all of it
     showPanel(prefs.view || 'files');
 
     // restore tabs
@@ -896,8 +915,8 @@
     renderTabs();
     hydrating = false;
     connectSSE();
-    const wait = Math.max(0, 550 - (performance.now() - started));
-    setTimeout(hideSplash, wait);
+    if (!currentPath) await tree; // with no document the list is what there is to see
+    hideSplash();
   }
   boot();
 })();
