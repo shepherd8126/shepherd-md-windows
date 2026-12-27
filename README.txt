@@ -46,7 +46,8 @@ HOW IT WORKS
   It starts a tiny local Node engine that serves the viewer; the engine listens only
   on 127.0.0.1, reads files read-only, and makes NO internet requests.
   Single-instance: double-clicking a file adds a tab to the open window (never a 2nd one).
-  Session state lives in session.json; browsing root(s) in config.json.
+  Session state lives in session.json; browsing root(s) in config.json; files you
+  opened from elsewhere in opened.json, so that they open again after a restart.
   Rebuild the exe: bin/build-exe.ps1 (uses the in-box .NET compiler; no SDK needed).
 
 UNINSTALL

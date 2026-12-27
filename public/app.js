@@ -914,6 +914,7 @@
     else { renderTab(null); }
     renderTabs();
     hydrating = false;
+    if (cfg.initialFile) saveState(); // nothing was saved while it opened, and nothing else may change before the app is closed
     connectSSE();
     if (!currentPath) await tree; // with no document the list is what there is to see
     hideSplash();
