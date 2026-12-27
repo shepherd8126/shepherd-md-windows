@@ -108,8 +108,8 @@ namespace ShepherdMD
         LocalServer server;
         string statePath = Path.Combine(Program.DataDir, "windowstate.txt"), laterPath = Path.Combine(Program.DataDir, "update-later.txt");
         const string AppVersion = "1.0.6";
-        const string UpdateFeed = "https://github.com/shepherd8126/shepherd-md-releases/releases/latest/download/latest.json";
-        string pendingUpdateUrl = null;
+        static string UpdateFeed = "https://github.com/shepherd8126/shepherd-md-releases/releases/latest/download/latest.json";
+        string pendingUpdateUrl = null, pendingUpdateSha = null;   // the installer's address and its SHA-256, both as the feed gives them
         bool updateChecked = false;
 
         // ---- update nudge: fetch the release feed (host-side, no CORS), compare, tell the page ----
@@ -125,12 +125,13 @@ namespace ShepherdMD
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream())) { json = sr.ReadToEnd(); }
                 string ver = JsonField(json, "version");
                 string notes = JsonField(json, "notes");
-                Match winUrl = Regex.Match(json, "\"windows\"\\s*:\\s*\\{[^}]*\"url\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.Singleline);
-                string url2 = winUrl.Success ? winUrl.Groups[1].Value : null;
+                // The Windows part first, so that the address and the checksum are never those of two different files.
+                Match winPart = Regex.Match(json, "\"windows\"\\s*:\\s*\\{([^}]*)\\}");
+                string url2 = JsonField(winPart.Groups[1].Value, "url"), sha = JsonField(winPart.Groups[1].Value, "sha256");
                 if (string.IsNullOrEmpty(ver) || string.IsNullOrEmpty(url2)) return;
                 if (CompareVersions(ver, AppVersion) <= 0) return; // not newer
                 try { if (File.ReadAllText(laterPath).Trim() == ver) return; } catch { } // "Later" was chosen for this version
-                pendingUpdateUrl = url2;
+                pendingUpdateUrl = url2; pendingUpdateSha = sha;
                 string js = "window.__updateAvailable && window.__updateAvailable({version:" + JsStr(ver) + ",notes:" + JsStr(notes ?? "") + "})";
                 BeginInvoke((Action)(() => { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync(js); } catch { } }));
             }
@@ -157,18 +158,32 @@ namespace ShepherdMD
             return 0;
         }
 
+        /* The installer is run only when it is the one the feed names. That a server answered over https says who sent the file, not
+         * that it is the file that was published, and its size, which was all that was looked at, says less. So the feed carries the
+         * installer's SHA-256, what came is measured against it, and a file that is another is deleted. The same as in Shepherd's
+         * Library, but for one thing: a feed that carries none is refused here too. Every feed written since 27 December 2026 has one, and
+         * this version is only ever offered a later one. */
+        static string Sha256Of(string path)
+        {
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+            using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(h.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+        }
+
         void DownloadAndRunUpdate()
         {
-            string u = pendingUpdateUrl;
+            string u = pendingUpdateUrl, want = pendingUpdateSha;
             if (string.IsNullOrEmpty(u)) return;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
+                string tmp = Path.Combine(Path.GetTempPath(), "Shepherd-MD-Setup-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe"), why = null;
                 try
                 {
-                    string tmp = Path.Combine(Path.GetTempPath(), "Shepherd-MD-Setup-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
+                    if (string.IsNullOrEmpty(want)) { why = "This update was published without its checksum, so the download could not be checked. Nothing was installed."; throw new Exception(why); }
                     System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12 | (System.Net.SecurityProtocolType)3072;
                     using (System.Net.WebClient wc = new System.Net.WebClient()) { wc.Headers.Add("User-Agent", "ShepherdMD/" + AppVersion); wc.DownloadFile(u, tmp); }
                     if (!File.Exists(tmp) || new FileInfo(tmp).Length < 100000) throw new Exception("download too small");
+                    if (!string.Equals(Sha256Of(tmp), want.Trim(), StringComparison.OrdinalIgnoreCase)) { why = "The file that came is not the one that was published. It was deleted, and nothing was installed."; throw new Exception(why); }
                     // /SILENT: the installer upgrades in place (same AppId) and closes this app via its AppMutex.
                     ProcessStartInfo psi = new ProcessStartInfo(tmp, "/SILENT /NOCANCEL") { UseShellExecute = true };
                     Process.Start(psi);
@@ -176,7 +191,8 @@ namespace ShepherdMD
                 }
                 catch
                 {
-                    BeginInvoke((Action)(() => { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync("window.__updateFailed && window.__updateFailed()"); } catch { } }));
+                    try { File.Delete(tmp); } catch { }   // not left behind for a double-click to run
+                    BeginInvoke((Action)(() => { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync("window.__updateFailed && window.__updateFailed(" + JsStr(why) + ")"); } catch { } }));
                 }
             });
         }
