@@ -413,7 +413,7 @@ namespace ShepherdMD
             if (server != null)
             {
                 // Another instance (e.g. an "Open with" launch) routes files/focus to us via the loopback API.
-                server.OpenFile += (p) => { try { BeginInvoke((Action)(() => { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.ExecuteScriptAsync("window.__externalOpen && window.__externalOpen(" + JsStr(p) + ")"); BringToFrontHard(); })); } catch { } };
+                server.OpenFile += (p) => { HandOver(p); try { BeginInvoke((Action)BringToFrontHard); } catch { } };
                 server.Focus += () => { try { BeginInvoke((Action)BringToFrontHard); } catch { } };
             }
             Load += OnLoad;
@@ -487,6 +487,7 @@ namespace ShepherdMD
                 c.Settings.IsZoomControlEnabled = true;
                 c.DocumentTitleChanged += (s2, e2) => { try { Text = string.IsNullOrEmpty(c.DocumentTitle) ? "Shepherd Markdown | MD Reader" : c.DocumentTitle; } catch { } };
                 c.WebMessageReceived += OnWebMessage;
+                c.ContentLoading += (s3, e3) => { pageReady = false; };   // a page loaded again has to say so again
                 c.NavigationCompleted += (s2, e2) => { try { BeginInvoke((Action)NotifyWinState); } catch { } if (!updateChecked) { updateChecked = true; System.Threading.ThreadPool.QueueUserWorkItem(delegate { System.Threading.Thread.Sleep(3500); CheckForUpdate(); ReadAhead(); }); } };
                 c.Navigate(url);
             }
@@ -504,6 +505,26 @@ namespace ShepherdMD
             try { File.ReadAllBytes(Path.Combine(Program.AppDir, "lib", "mermaid.min.js")); } catch { }
         }
 
+        // A file from a second start can come before the window has a handle, before the browser is up, or while the page still opens the
+        // file it was started with. It was dropped then, without a word. It waits here now until the page says it can take one.
+        readonly System.Collections.Generic.Queue<string> handed = new System.Collections.Generic.Queue<string>();
+        bool pageReady;   // of the window's thread only
+        void HandOver(string path)
+        {
+            lock (handed) handed.Enqueue(path);
+            try { BeginInvoke((Action)GiveToPage); } catch { }   // no handle yet: the page asks when it is ready
+        }
+        void GiveToPage()
+        {
+            if (!pageReady || web == null || web.CoreWebView2 == null) return;
+            while (true)
+            {
+                string p;
+                lock (handed) { if (handed.Count == 0) return; p = handed.Dequeue(); }
+                try { web.CoreWebView2.ExecuteScriptAsync("window.__externalOpen && window.__externalOpen(" + JsStr(p) + ")"); } catch { }
+            }
+        }
+
         void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             string json;
@@ -512,6 +533,7 @@ namespace ShepherdMD
             {
                 Match cmd = Regex.Match(json, "\"cmd\"\\s*:\\s*\"(\\w+)\"");
                 if (cmd.Groups[1].Value == "focus") { BeginInvoke((Action)BringToFrontHard); return; }
+                if (cmd.Groups[1].Value == "ready") { BeginInvoke((Action)(() => { pageReady = true; GiveToPage(); })); return; }
                 if (cmd.Groups[1].Value == "pickFolder") { BeginInvoke((Action)PickFolder); return; }
                 if (cmd.Groups[1].Value == "pickFile") { BeginInvoke((Action)PickFile); return; }
                 if (cmd.Groups[1].Value == "update") { DownloadAndRunUpdate(); return; }
