@@ -107,7 +107,7 @@ namespace ShepherdMD
         string url;
         LocalServer server;
         string statePath = Path.Combine(Program.DataDir, "windowstate.txt"), laterPath = Path.Combine(Program.DataDir, "update-later.txt");
-        const string AppVersion = "1.0.6";
+        const string AppVersion = "1.0.7";
         static string UpdateFeed = "https://github.com/shepherd8126/shepherd-md-releases/releases/latest/download/latest.json";
         string pendingUpdateUrl = null, pendingUpdateSha = null;   // the installer's address and its SHA-256, both as the feed gives them
         bool updateChecked = false;
